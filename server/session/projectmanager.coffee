@@ -84,13 +84,6 @@ class @ProjectManager
 
     return
 
-  canWrite:(user,file)->
-    lock = @locks[file]
-    if lock?
-      lock.user == user or Date.now()>lock.time
-    else
-      true
-
   getFileVersion:(file)->
     info = @project.getFileInfo(file)
     if info.version?
@@ -132,7 +125,7 @@ class @ProjectManager
 
   propagateLock:(user,file)->
     for u in @users
-      if u? and u != user
+      if u? and u != user and @canRead u.user
         u.send
           name: "project_file_locked"
           project: @project.id
@@ -142,7 +135,7 @@ class @ProjectManager
 
   propagateFileChange:(author,file,version,content,properties)->
     for user in @users
-      if user? and user != author
+      if user? and user != author and @canRead user.user
         user.send
           name: "project_file_update"
           project: @project.id
@@ -152,26 +145,26 @@ class @ProjectManager
           properties: properties
 
     for listener in @listeners
-      if listener?
+      if listener? and listener.canListenTo @project
         listener.sendProjectFileUpdated file.split("/")[0],file.split("/")[1].split(".")[0],version,content,properties
     return
 
   propagateFileDeleted:(author,file)->
     for user in @users
-      if user? and user != author
+      if user? and user != author and @canRead user.user
         user.send
           name: "project_file_deleted"
           project: @project.id
           file: file
 
     for listener in @listeners
-      if listener?
+      if listener? and listener.canListenTo @project
         listener.sendProjectFileDeleted file.split("/")[0],file.split("/")[1]
     return
 
   propagateOptions:(author)->
     for user in @users
-      if user? and user != author
+      if user? and user != author and @canRead user.user
         user.send
           name: "project_options_updated"
           project: @project.id
@@ -184,7 +177,7 @@ class @ProjectManager
           public: @project.public
 
     for listener in @listeners
-      if listener?
+      if listener? and listener.canListenTo @project
         listener.send
           name: "project_options_updated"
           title: @project.title

@@ -750,7 +750,7 @@ class AppUI
       event.preventDefault()
       event.stopPropagation()
       event.stopImmediatePropagation()
-      msg = if p.owner.nick == @app.nick then @app.translator.get("Really delete this project?") else @app.translator.get("Really quit this project?")
+      msg = if p.owner.nick == @app.nick then @app.translator.get("Really delete this project? It will first be exported to your computer.") else @app.translator.get("Really quit this project?")
       ok = if p.owner.nick == @app.nick then @app.translator.get("Delete") else @app.translator.get("Quit")
       ConfirmDialog.confirm msg,ok,@app.translator.get("Cancel"),()=>
         @app.deleteProject p

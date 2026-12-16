@@ -186,8 +186,10 @@ class @AppState
 
       user = location.pathname.split("/")[2]
       project = location.pathname.split("/")[3]
+      code = location.pathname.split("/")[4]
 
       @app.client.send
         name: "listen_to_project"
         user: user
-        project: project      
+        project: project
+        code: code

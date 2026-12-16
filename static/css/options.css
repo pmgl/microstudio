@@ -215,6 +215,50 @@
   display: none ;
 }
 
+#project-replace-button {
+  display: inline-block ;
+  margin: 5px 0 10px 0 ;
+  padding: 8px 15px ;
+  border-radius: 5px ;
+  background: hsl(200,50%,40%) ;
+  color: #FFF ;
+  cursor: pointer ;
+}
+#project-replace-button i {
+  margin-right: 5px ;
+}
+.replace-wait div {
+  margin-top: 200px ;
+  font-size: 24px ;
+  color: #FFF ;
+}
+
+.replace-summary {
+  text-align: left ;
+  padding: 0 30px ;
+  max-height: 50vh ;
+  overflow: auto ;
+  overflow-wrap: anywhere ;
+}
+.replace-summary h3 {
+  text-align: center ;
+}
+.replace-summary .replace-warnings {
+  padding: 5px 15px ;
+  border-radius: 10px ;
+  background: hsl(40,100%,80%) ;
+}
+.replace-summary details {
+  margin: 5px 0 ;
+}
+.replace-summary summary {
+  cursor: pointer ;
+}
+.replace-summary details div {
+  padding: 5px 20px ;
+  font-size: 14px ;
+}
+
 #tabs-section {
   overflow: auto ;
   /*background: rgba(255,255,255,.05);*/

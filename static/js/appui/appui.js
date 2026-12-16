@@ -857,7 +857,7 @@ AppUI = class AppUI {
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();
-      msg = p.owner.nick === this.app.nick ? this.app.translator.get("Really delete this project?") : this.app.translator.get("Really quit this project?");
+      msg = p.owner.nick === this.app.nick ? this.app.translator.get("Really delete this project? It will first be exported to your computer.") : this.app.translator.get("Really quit this project?");
       ok = p.owner.nick === this.app.nick ? this.app.translator.get("Delete") : this.app.translator.get("Quit");
       return ConfirmDialog.confirm(msg, ok, this.app.translator.get("Cancel"), () => {
         return this.app.deleteProject(p);

@@ -312,13 +312,141 @@ App = class App {
     }
   }
 
+  downloadProjectBackup(project, callback) {
+    var req;
+    req = new XMLHttpRequest();
+    req.responseType = "arraybuffer";
+    req.timeout = 180000;
+    req.onreadystatechange = (event) => {
+      var filename, match;
+      if (req.readyState === XMLHttpRequest.DONE) {
+        if (req.status === 200 && this.isCompleteZip(req.response)) {
+          match = /filename="([^"]+)"/.exec(req.getResponseHeader("Content-Disposition") || "");
+          filename = match != null ? match[1] : `${project.slug}_archive.zip`;
+          this.saveFile(filename, req.response);
+          return callback(filename);
+        } else {
+          return callback(null);
+        }
+      }
+    };
+    req.open("GET", `/${project.owner.nick}/${project.slug}/${project.code}/export/project/?v=${Date.now()}`);
+    return req.send();
+  }
+
+  isCompleteZip(data) {
+    var view;
+    if ((data == null) || data.byteLength < 22) {
+      return false;
+    }
+    view = new DataView(data);
+    return view.getUint32(0) === 0x504B0304 && view.getUint32(data.byteLength - 22) === 0x504B0506;
+  }
+
+  saveFile(filename, data) {
+    var a, url;
+    url = URL.createObjectURL(new Blob([data], {
+      type: "application/zip"
+    }));
+    a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    return setTimeout((() => {
+      return URL.revokeObjectURL(url);
+    }), 60000);
+  }
+
+  saveProjectChanges(callback, attempts = 3) {
+    var done, err, finish, retry;
+    done = false;
+    finish = (result) => {
+      if (done) {
+        return;
+      }
+      done = true;
+      return callback(result);
+    };
+    retry = () => {
+      if (done) {
+        return;
+      }
+      if (attempts > 1) {
+        done = true;
+        return this.saveProjectChanges(callback, attempts - 1);
+      } else {
+        return finish(false);
+      }
+    };
+    if (this.project == null) {
+      return finish(false);
+    }
+    setTimeout(retry, 3000);
+    try {
+      return this.project.savePendingChanges(() => {
+        return finish(true);
+      });
+    } catch (error1) {
+      err = error1;
+      return console.error(err);
+    }
+  }
+
+  projectReplaced(id) {
+    if ((this.project == null) || this.project.id !== id) {
+      return;
+    }
+    this.project.discardPendingChanges();
+    return this.getProjectList((list) => {
+      var i, len, p;
+      this.projects = list;
+      this.appui.updateProjects();
+      if ((this.project == null) || this.project.id !== id) {
+        return;
+      }
+      for (i = 0, len = list.length; i < len; i++) {
+        p = list[i];
+        if (p.id === id) {
+          this.project.discardPendingChanges();
+          this.runwindow.projectClosed();
+          this.debug.projectClosed();
+          this.tab_manager.projectClosed();
+          this.lib_manager.projectClosed();
+          this.tab_manager.resetPlugins();
+          this.lib_manager.resetLibs();
+          this.openProject(p);
+          break;
+        }
+      }
+    });
+  }
+
   deleteProject(project) {
+    var remove;
     if (project.owner.nick === this.nick) {
-      return this.client.sendRequest({
-        name: "delete_project",
-        project: project.id
-      }, (msg) => {
-        return this.updateProjectList();
+      if (this.deleting_project) {
+        return;
+      }
+      this.deleting_project = true;
+      remove = () => {
+        return this.client.sendRequest({
+          name: "delete_project",
+          project: project.id
+        }, (msg) => {
+          return this.updateProjectList();
+        });
+      };
+      this.appui.showNotification(this.translator.get("Exporting your project..."));
+      return this.downloadProjectBackup(project, (filename) => {
+        this.deleting_project = false;
+        if (filename != null) {
+          remove();
+          return this.appui.showNotification(this.translator.get("Project deleted. A copy was saved to your computer: %FILE%").replace("%FILE%", filename));
+        } else {
+          return ConfirmDialog.confirm(this.translator.get("The export of your project failed. Delete it anyway, without a copy?"), this.translator.get("Delete"), this.translator.get("Cancel"), remove);
+        }
       });
     } else {
       return this.client.sendRequest({
@@ -447,6 +575,12 @@ App = class App {
           this.options.projectOpened();
           this.tab_manager.projectOpened();
           return this.lib_manager.projectOpened();
+        }
+        break;
+      case "project_replaced":
+        if ((this.project != null) && msg.project === this.project.id) {
+          this.projectReplaced(msg.project);
+          return this.appui.showNotification(this.translator.get("The contents of this project were replaced by its owner"));
         }
         break;
       case "user_stats":

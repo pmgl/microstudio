@@ -92,6 +92,7 @@ this.Options = class Options {
       })(input);
     }
     this.library_tip = document.querySelector("#project-option-type .library");
+    this.project_replace = new ProjectReplace(this.app);
   }
 
   textInput(element, action) {
@@ -140,7 +141,8 @@ this.Options = class Options {
     } else {
       document.querySelector("#projectoptions-users-content").style.display = "block";
     }
-    return this.updateGraphicsVersion();
+    this.updateGraphicsVersion();
+    return this.project_replace.projectOpened();
   }
 
   updateGraphicsVersion() {

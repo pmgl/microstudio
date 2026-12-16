@@ -1,8 +1,10 @@
-var ForumSession, JSZip, ProjectManager, RegexLib, RelayService, SHA256;
+var ForumSession, JSZip, ProjectManager, ProjectReplacer, RegexLib, RelayService, SHA256;
 
 SHA256 = require("crypto-js/sha256");
 
 ProjectManager = require(__dirname + "/projectmanager.js");
+
+ProjectReplacer = require(__dirname + "/projectreplacer.js");
 
 RegexLib = require(__dirname + "/../../static/js/util/regexlib.js");
 
@@ -106,6 +108,15 @@ this.Session = class Session {
     });
     this.register("import_project", (msg) => {
       return this.importProject(msg);
+    });
+    this.register("prepare_project_replacement", (msg) => {
+      return this.prepareProjectReplacement(msg);
+    });
+    this.register("replace_project", (msg) => {
+      return this.replaceProject(msg);
+    });
+    this.register("cancel_project_replacement", (msg) => {
+      return this.cancelProjectReplacement(msg);
     });
     this.register("set_project_option", (msg) => {
       return this.setProjectOption(msg);
@@ -327,6 +338,7 @@ this.Session = class Session {
 
   disconnected() {
     var err;
+    this.project_replacer = null;
     try {
       if ((this.project != null) && (this.project.manager != null)) {
         this.project.manager.removeSession(this);
@@ -352,6 +364,21 @@ this.Session = class Session {
       }
       return this.project.manager.addUser(this);
     }
+  }
+
+  canWriteProject(project) {
+    return this.getProjectManager(project).canWrite(this.user);
+  }
+
+  canReadProject(project) {
+    return this.getProjectManager(project).canRead(this.user);
+  }
+
+  canListenTo(project, code = this.listen_code) {
+    if (typeof code === "string" && code === project.code) {
+      return true;
+    }
+    return this.canReadProject(project);
   }
 
   messageReceived(msg) {
@@ -710,6 +737,9 @@ this.Session = class Session {
     }
     dest = this.content.projects[data.dest];
     if (dest != null) {
+      if (!this.canWriteProject(dest)) {
+        return this.sendError("access denied", data.request_id);
+      }
       this.setCurrentProject(dest);
       source = this.content.projects[data.source];
       if (source != null) {
@@ -761,6 +791,10 @@ this.Session = class Session {
           console.error(err);
           return;
         }
+        if ((projectInfo == null) || typeof projectInfo !== "object" || Array.isArray(projectInfo)) {
+          this.sendError("Incorrect JSON data", data.request_id);
+          return;
+        }
         return this.content.createProject(this.user, projectInfo, ((project) => {
           this.setCurrentProject(project);
           return project.manager.importFiles(contents, () => {
@@ -777,7 +811,74 @@ this.Session = class Session {
       });
     }), () => {
       return this.sendError("Malformed ZIP file", data.request_id);
+    }).catch((err) => {
+      console.error(err);
+      return this.sendError("Project import failed", data.request_id);
     });
+  }
+
+  prepareProjectReplacement(data) {
+    var project, replacer;
+    if (data.request_id == null) {
+      return this.sendError("Bad request");
+    }
+    if (this.user == null) {
+      return this.sendError("not connected", data.request_id);
+    }
+    if (this.server.PROD && !this.user.flags.validated) {
+      return this.sendError("Email validation is required", data.request_id);
+    }
+    if (!Buffer.isBuffer(data.data)) {
+      return this.sendError("Bad request", data.request_id);
+    }
+    if (!this.server.rate_limiter.accept("replace_project_user", this.user.id)) {
+      return this.sendError("Rate limited", data.request_id);
+    }
+    project = this.user.findProject(data.project);
+    if (project == null) {
+      return this.sendError("Project not found", data.request_id);
+    }
+    this.getProjectManager(project);
+    this.project_replacer = null;
+    replacer = new ProjectReplacer(project, this.user);
+    return replacer.prepare(data.data, ((summary) => {
+      this.project_replacer = replacer;
+      return this.send({
+        name: "project_replacement_ready",
+        summary: summary,
+        request_id: data.request_id
+      });
+    }), (error) => {
+      return this.sendError(error, data.request_id);
+    });
+  }
+
+  replaceProject(data) {
+    var replacer;
+    if (data.request_id == null) {
+      return this.sendError("Bad request");
+    }
+    if (this.user == null) {
+      return this.sendError("not connected", data.request_id);
+    }
+    replacer = this.project_replacer;
+    this.project_replacer = null;
+    if ((replacer == null) || replacer.project.id !== data.project || this.user.findProject(data.project) !== replacer.project) {
+      return this.sendError("This import has expired, please try again", data.request_id);
+    }
+    return replacer.apply(this, (() => {
+      return this.send({
+        name: "project_replaced",
+        project: data.project,
+        request_id: data.request_id
+      });
+    }), (error) => {
+      return this.sendError(error, data.request_id);
+    });
+  }
+
+  cancelProjectReplacement(data) {
+    return this.project_replacer = null;
   }
 
   createProject(data) {
@@ -1290,6 +1391,9 @@ this.Session = class Session {
       project = this.content.projects[data.project];
     }
     if (project != null) {
+      if (!this.canWriteProject(project)) {
+        return;
+      }
       this.setCurrentProject(project);
       return project.manager.lockFile(this, data.file);
     }
@@ -1304,6 +1408,9 @@ this.Session = class Session {
       project = this.content.projects[data.project];
     }
     if (project != null) {
+      if (!this.canWriteProject(project)) {
+        return this.showError("You are not allowed to modify this project");
+      }
       this.setCurrentProject(project);
       project.manager.writeProjectFile(this, data);
       if (typeof data.file === "string") {
@@ -1342,6 +1449,9 @@ this.Session = class Session {
       project = this.content.projects[data.project];
     }
     if (project != null) {
+      if (!this.canWriteProject(project)) {
+        return this.showError("You are not allowed to modify this project");
+      }
       this.setCurrentProject(project);
       return project.manager.renameProjectFile(this, data);
     }
@@ -1356,6 +1466,9 @@ this.Session = class Session {
       project = this.content.projects[data.project];
     }
     if (project != null) {
+      if (!this.canWriteProject(project)) {
+        return this.showError("You are not allowed to modify this project");
+      }
       this.setCurrentProject(project);
       return project.manager.deleteProjectFile(this, data);
     }
@@ -1371,6 +1484,9 @@ this.Session = class Session {
       project = this.content.projects[data.project];
     }
     if (project != null) {
+      if (!this.canReadProject(project)) {
+        return;
+      }
       this.setCurrentProject(project);
       return project.manager.readProjectFile(this, data);
     }
@@ -1385,6 +1501,9 @@ this.Session = class Session {
       project = this.content.projects[data.project];
     }
     if (project != null) {
+      if (!this.canReadProject(project)) {
+        return;
+      }
       this.setCurrentProject(project);
       return project.manager.listProjectFiles(this, data);
     }
@@ -1421,9 +1540,13 @@ this.Session = class Session {
       if (user != null) {
         project = user.findProjectBySlug(project);
         if (project != null) {
+          if (!this.canListenTo(project, data.code)) {
+            return;
+          }
           if ((this.project != null) && (this.project.manager != null)) {
             this.project.manager.removeListener(this);
           }
+          this.listen_code = data.code;
           this.project = project;
           if (this.project.manager == null) {
             new ProjectManager(this.project);
@@ -1443,6 +1566,9 @@ this.Session = class Session {
       if (user != null) {
         project = user.findProjectBySlug(project);
         if (project != null) {
+          if (!this.canListenTo(project, data.code)) {
+            return;
+          }
           if (project.manager == null) {
             new ProjectManager(project);
           }
@@ -2164,10 +2290,10 @@ this.Session = class Session {
       project = this.content.projects[msg.project];
     }
     if (project != null) {
-      this.setCurrentProject(project);
-      if (!project.manager.canWrite(this.user)) {
+      if (!this.canWriteProject(project)) {
         return;
       }
+      this.setCurrentProject(project);
       if (msg.target == null) {
         return;
       }
@@ -2189,10 +2315,10 @@ this.Session = class Session {
       project = this.content.projects[msg.project];
     }
     if (project != null) {
-      this.setCurrentProject(project);
-      if (!project.manager.canWrite(this.user)) {
+      if (!this.canWriteProject(project)) {
         return;
       }
+      this.setCurrentProject(project);
       if (msg.target == null) {
         return;
       }
@@ -2207,6 +2333,9 @@ this.Session = class Session {
   }
 
   timeCheck() {
+    if ((this.project_replacer != null) && Date.now() > this.project_replacer.created + 15 * 60000) {
+      this.project_replacer = null;
+    }
     if (Date.now() > this.last_active + 5 * 60000) { // 5 minutes prevents breaking large assets uploads
       this.socket.close();
       this.server.sessionClosed(this);

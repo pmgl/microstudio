@@ -648,6 +648,18 @@ this.Project = class Project {
     }
   }
 
+  discardPendingChanges() {
+    var item, k, len1, ref;
+    ref = this.pending_changes.slice();
+    for (k = 0, len1 = ref.length; k < len1; k++) {
+      item = ref[k];
+      if (item.save_time != null) {
+        item.save_time = 0;
+      }
+      this.removePendingChange(item);
+    }
+  }
+
   getSize() {
     var k, l, len1, len2, ref, s, size, t, type;
     size = 0;

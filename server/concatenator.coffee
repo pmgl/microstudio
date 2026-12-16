@@ -242,6 +242,7 @@ class @Concatenator
       "/js/editor/libmanager.js"
 
       "/js/options/options.js"
+      "/js/options/projectreplace.js"
       "/js/options/tabmanager.js"
       "/js/options/pluginview.js"
 

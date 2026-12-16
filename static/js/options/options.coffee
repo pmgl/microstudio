@@ -71,6 +71,8 @@ class @Options
 
     @library_tip = document.querySelector "#project-option-type .library"
 
+    @project_replace = new ProjectReplace @app
+
   textInput:(element,action)->
     e = document.getElementById(element)
     e.addEventListener "input",(event)=>action(e.value)
@@ -111,6 +113,7 @@ class @Options
     else
       document.querySelector("#projectoptions-users-content").style.display = "block"
     @updateGraphicsVersion()
+    @project_replace.projectOpened()
 
   updateGraphicsVersion:()->
     e = document.getElementById("projectoption-graphics-version")

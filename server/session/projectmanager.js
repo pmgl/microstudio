@@ -137,16 +137,6 @@ this.ProjectManager = class ProjectManager {
     }
   }
 
-  canWrite(user, file) {
-    var lock;
-    lock = this.locks[file];
-    if (lock != null) {
-      return lock.user === user || Date.now() > lock.time;
-    } else {
-      return true;
-    }
-  }
-
   getFileVersion(file) {
     var info;
     info = this.project.getFileInfo(file);
@@ -209,7 +199,7 @@ this.ProjectManager = class ProjectManager {
     ref = this.users;
     for (i = 0, len = ref.length; i < len; i++) {
       u = ref[i];
-      if ((u != null) && u !== user) {
+      if ((u != null) && u !== user && this.canRead(u.user)) {
         u.send({
           name: "project_file_locked",
           project: this.project.id,
@@ -225,7 +215,7 @@ this.ProjectManager = class ProjectManager {
     ref = this.users;
     for (i = 0, len = ref.length; i < len; i++) {
       user = ref[i];
-      if ((user != null) && user !== author) {
+      if ((user != null) && user !== author && this.canRead(user.user)) {
         user.send({
           name: "project_file_update",
           project: this.project.id,
@@ -239,7 +229,7 @@ this.ProjectManager = class ProjectManager {
     ref1 = this.listeners;
     for (j = 0, len1 = ref1.length; j < len1; j++) {
       listener = ref1[j];
-      if (listener != null) {
+      if ((listener != null) && listener.canListenTo(this.project)) {
         listener.sendProjectFileUpdated(file.split("/")[0], file.split("/")[1].split(".")[0], version, content, properties);
       }
     }
@@ -250,7 +240,7 @@ this.ProjectManager = class ProjectManager {
     ref = this.users;
     for (i = 0, len = ref.length; i < len; i++) {
       user = ref[i];
-      if ((user != null) && user !== author) {
+      if ((user != null) && user !== author && this.canRead(user.user)) {
         user.send({
           name: "project_file_deleted",
           project: this.project.id,
@@ -261,7 +251,7 @@ this.ProjectManager = class ProjectManager {
     ref1 = this.listeners;
     for (j = 0, len1 = ref1.length; j < len1; j++) {
       listener = ref1[j];
-      if (listener != null) {
+      if ((listener != null) && listener.canListenTo(this.project)) {
         listener.sendProjectFileDeleted(file.split("/")[0], file.split("/")[1]);
       }
     }
@@ -272,7 +262,7 @@ this.ProjectManager = class ProjectManager {
     ref = this.users;
     for (i = 0, len = ref.length; i < len; i++) {
       user = ref[i];
-      if ((user != null) && user !== author) {
+      if ((user != null) && user !== author && this.canRead(user.user)) {
         user.send({
           name: "project_options_updated",
           project: this.project.id,
@@ -289,7 +279,7 @@ this.ProjectManager = class ProjectManager {
     ref1 = this.listeners;
     for (j = 0, len1 = ref1.length; j < len1; j++) {
       listener = ref1[j];
-      if (listener != null) {
+      if ((listener != null) && listener.canListenTo(this.project)) {
         listener.send({
           name: "project_options_updated",
           title: this.project.title,

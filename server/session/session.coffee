@@ -1,5 +1,6 @@
 SHA256 = require("crypto-js/sha256")
 ProjectManager = require __dirname+"/projectmanager.js"
+ProjectReplacer = require __dirname+"/projectreplacer.js"
 RegexLib = require __dirname+"/../../static/js/util/regexlib.js"
 ForumSession = require __dirname+"/../forum/forumsession.js"
 JSZip = require "jszip"
@@ -61,6 +62,9 @@ class @Session
 
     @register "create_project",(msg)=>@createProject(msg)
     @register "import_project",(msg)=>@importProject(msg)
+    @register "prepare_project_replacement",(msg)=>@prepareProjectReplacement(msg)
+    @register "replace_project",(msg)=>@replaceProject(msg)
+    @register "cancel_project_replacement",(msg)=>@cancelProjectReplacement(msg)
     @register "set_project_option",(msg)=>@setProjectOption(msg)
     @register "set_project_property",(msg)=>@setProjectProperty(msg)
     @register "set_project_public",(msg)=>@setProjectPublic(msg)
@@ -178,6 +182,7 @@ class @Session
     @commands[name] = callback
 
   disconnected:()->
+    @project_replacer = null
     try
       if @project? and @project.manager?
         @project.manager.removeSession @
@@ -195,6 +200,16 @@ class @Session
       if not @project.manager?
         new ProjectManager @project
       @project.manager.addUser @
+
+  canWriteProject:(project)->
+    @getProjectManager(project).canWrite @user
+
+  canReadProject:(project)->
+    @getProjectManager(project).canRead @user
+
+  canListenTo:(project,code=@listen_code)->
+    return true if typeof code == "string" and code == project.code
+    @canReadProject project
 
   messageReceived:(msg)->
     if typeof msg != "string"
@@ -464,6 +479,7 @@ class @Session
 
     dest = @content.projects[data.dest]
     if dest?
+      return @sendError("access denied",data.request_id) if not @canWriteProject dest
       @setCurrentProject dest
       source = @content.projects[data.source]
       if source?
@@ -501,6 +517,10 @@ class @Session
           console.error err
           return
 
+        if not projectInfo? or typeof projectInfo != "object" or Array.isArray(projectInfo)
+          @sendError("Incorrect JSON data",data.request_id)
+          return
+
         @content.createProject @user,projectInfo,((project)=>
           @setCurrentProject project
           project.manager.importFiles contents,()=>
@@ -514,6 +534,51 @@ class @Session
         @sendError("Malformed ZIP file",data.request_id)
     ),()=>
       @sendError("Malformed ZIP file",data.request_id)
+    .catch (err)=>
+      console.error err
+      @sendError("Project import failed",data.request_id)
+
+  prepareProjectReplacement:(data)->
+    return @sendError("Bad request") if not data.request_id?
+    return @sendError("not connected",data.request_id) if not @user?
+    return @sendError("Email validation is required",data.request_id) if @server.PROD and not @user.flags.validated
+    return @sendError("Bad request",data.request_id) if not Buffer.isBuffer(data.data)
+    return @sendError("Rate limited",data.request_id) if not @server.rate_limiter.accept("replace_project_user",@user.id)
+
+    project = @user.findProject(data.project)
+    return @sendError("Project not found",data.request_id) if not project?
+
+    @getProjectManager project
+    @project_replacer = null
+    replacer = new ProjectReplacer project,@user
+    replacer.prepare data.data,((summary)=>
+      @project_replacer = replacer
+      @send
+        name: "project_replacement_ready"
+        summary: summary
+        request_id: data.request_id
+    ),(error)=>
+      @sendError(error,data.request_id)
+
+  replaceProject:(data)->
+    return @sendError("Bad request") if not data.request_id?
+    return @sendError("not connected",data.request_id) if not @user?
+
+    replacer = @project_replacer
+    @project_replacer = null
+    if not replacer? or replacer.project.id != data.project or @user.findProject(data.project) != replacer.project
+      return @sendError("This import has expired, please try again",data.request_id)
+
+    replacer.apply @,(()=>
+      @send
+        name: "project_replaced"
+        project: data.project
+        request_id: data.request_id
+    ),(error)=>
+      @sendError(error,data.request_id)
+
+  cancelProjectReplacement:(data)->
+    @project_replacer = null
 
   createProject:(data)->
     return @sendError("not connected") if not @user?
@@ -887,6 +952,7 @@ class @Session
 
     project = @content.projects[data.project] if data.project?
     if project?
+      return if not @canWriteProject project
       @setCurrentProject project
       project.manager.lockFile(@,data.file)
 
@@ -895,6 +961,7 @@ class @Session
 
     project = @content.projects[data.project] if data.project?
     if project?
+      return @showError("You are not allowed to modify this project") if not @canWriteProject project
       @setCurrentProject project
       project.manager.writeProjectFile(@,data)
 
@@ -922,6 +989,7 @@ class @Session
 
     project = @content.projects[data.project] if data.project?
     if project?
+      return @showError("You are not allowed to modify this project") if not @canWriteProject project
       @setCurrentProject project
       project.manager.renameProjectFile(@,data)
 
@@ -930,6 +998,7 @@ class @Session
 
     project = @content.projects[data.project] if data.project?
     if project?
+      return @showError("You are not allowed to modify this project") if not @canWriteProject project
       @setCurrentProject project
       project.manager.deleteProjectFile(@,data)
 
@@ -939,6 +1008,7 @@ class @Session
 
     project = @content.projects[data.project] if data.project?
     if project?
+      return if not @canReadProject project
       @setCurrentProject project
       project.manager.readProjectFile(@,data)
 
@@ -947,6 +1017,7 @@ class @Session
 
     project = @content.projects[data.project] if data.project?
     if project?
+      return if not @canReadProject project
       @setCurrentProject project
       project.manager.listProjectFiles @,data
 
@@ -970,9 +1041,12 @@ class @Session
       if user?
         project = user.findProjectBySlug(project)
         if project?
+          return if not @canListenTo project,data.code
+
           if @project? and @project.manager?
             @project.manager.removeListener @
 
+          @listen_code = data.code
           @project = project
           new ProjectManager @project if not @project.manager?
           @project.manager.addListener @
@@ -985,6 +1059,8 @@ class @Session
       if user?
         project = user.findProjectBySlug(project)
         if project?
+          return if not @canListenTo project,data.code
+
           new ProjectManager project if not project.manager?
           project.manager.getFileVersions (res)=>
             @send
@@ -1503,8 +1579,8 @@ class @Session
 
     project = @content.projects[msg.project] if msg.project?
     if project?
+      return if not @canWriteProject project
       @setCurrentProject project
-      return if not project.manager.canWrite @user
       return if not msg.target?
       build = @server.build_manager.startBuild(project,msg.target)
       @send
@@ -1517,8 +1593,8 @@ class @Session
 
     project = @content.projects[msg.project] if msg.project?
     if project?
+      return if not @canWriteProject project
       @setCurrentProject project
-      return if not project.manager.canWrite @user
       return if not msg.target?
       build = @server.build_manager.getBuildInfo(project,msg.target)
       @send
@@ -1528,6 +1604,9 @@ class @Session
         active_target: @server.build_manager.hasBuilder msg.target
 
   timeCheck:()->
+    if @project_replacer? and Date.now()>@project_replacer.created+15*60000
+      @project_replacer = null
+
     if Date.now()>@last_active+5*60000 # 5 minutes prevents breaking large assets uploads
       @socket.close()
       @server.sessionClosed @

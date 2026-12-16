@@ -56,11 +56,12 @@ this.PlayerClient = class PlayerClient {
       }
     };
     this.socket.onopen = () => {
-      var i, j, k, l, len, len1, len2, len3, m, maps, project, ref, ref1, ref2, ref3, s, sources, sprites, user;
+      var code, i, j, k, l, len, len1, len2, len3, m, maps, project, ref, ref1, ref2, ref3, s, sources, sprites, user;
       //console.info "socket opened"
       this.reconnect_delay = 1000;
       user = location.pathname.split("/")[1];
       project = location.pathname.split("/")[2];
+      code = location.pathname.split("/")[3];
       if (this.buffer != null) {
         ref = this.buffer;
         for (i = 0, len = ref.length; i < len; i++) {
@@ -72,7 +73,8 @@ this.PlayerClient = class PlayerClient {
       this.send({
         name: "listen_to_project",
         user: user,
-        project: project
+        project: project,
+        code: code
       });
       if (!this.version_checked) {
         this.version_checked = true;
@@ -97,7 +99,8 @@ this.PlayerClient = class PlayerClient {
         return this.sendRequest({
           name: "get_file_versions",
           user: user,
-          project: project
+          project: project,
+          code: code
         }, (msg) => {
           var info, name, ref4, ref5, ref6, results, v;
           ref4 = msg.data.sources;

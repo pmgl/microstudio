@@ -212,7 +212,7 @@ this.AppState = class AppState {
   }
 
   projectsFetched() {
-    var path, project, tuto, user;
+    var code, path, project, tuto, user;
     if ((history.state != null) && (history.state.name != null)) {
       if (history.state.name.startsWith("project.")) {
         this.popState();
@@ -246,10 +246,12 @@ this.AppState = class AppState {
       });
       user = location.pathname.split("/")[2];
       project = location.pathname.split("/")[3];
+      code = location.pathname.split("/")[4];
       return this.app.client.send({
         name: "listen_to_project",
         user: user,
-        project: project
+        project: project,
+        code: code
       });
     }
   }

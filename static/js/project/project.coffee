@@ -465,6 +465,12 @@ class @Project
     else
       callback() if callback?
 
+  discardPendingChanges:()->
+    for item in @pending_changes.slice()
+      item.save_time = 0 if item.save_time?
+      @removePendingChange item
+    return
+
   getSize:()->
     size = 0
 

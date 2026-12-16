@@ -48,6 +48,7 @@ class @PlayerClient
       @reconnect_delay = 1000
       user = location.pathname.split("/")[1]
       project = location.pathname.split("/")[2]
+      code = location.pathname.split("/")[3]
 
       if @buffer?
         for m in @buffer
@@ -59,6 +60,7 @@ class @PlayerClient
         name: "listen_to_project"
         user: user
         project: project
+        code: code
 
       if not @version_checked
         @version_checked = true
@@ -76,6 +78,7 @@ class @PlayerClient
           name: "get_file_versions"
           user: user
           project: project
+          code: code
         },(msg)=>
           for name,info of msg.data.sources
             v = sources[name]

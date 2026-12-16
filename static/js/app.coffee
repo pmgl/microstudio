@@ -239,13 +239,104 @@ class App
         t.load ()=>
           @tutorial.start(t)
 
+  downloadProjectBackup:(project,callback)->
+    req = new XMLHttpRequest()
+    req.responseType = "arraybuffer"
+    req.timeout = 180000
+    req.onreadystatechange = (event)=>
+      if req.readyState == XMLHttpRequest.DONE
+        if req.status == 200 and @isCompleteZip req.response
+          match = /filename="([^"]+)"/.exec(req.getResponseHeader("Content-Disposition") or "")
+          filename = if match? then match[1] else "#{project.slug}_archive.zip"
+          @saveFile filename,req.response
+          callback filename
+        else
+          callback null
+
+    req.open "GET","/#{project.owner.nick}/#{project.slug}/#{project.code}/export/project/?v=#{Date.now()}"
+    req.send()
+
+  isCompleteZip:(data)->
+    return false if not data? or data.byteLength<22
+    view = new DataView data
+    view.getUint32(0) == 0x504B0304 and view.getUint32(data.byteLength-22) == 0x504B0506
+
+  saveFile:(filename,data)->
+    url = URL.createObjectURL new Blob [data],{ type: "application/zip" }
+    a = document.createElement "a"
+    a.href = url
+    a.download = filename
+    document.body.appendChild a
+    a.click()
+    document.body.removeChild a
+    setTimeout (()=>URL.revokeObjectURL(url)),60000
+
+  saveProjectChanges:(callback,attempts=3)->
+    done = false
+    finish = (result)=>
+      return if done
+      done = true
+      callback result
+
+    retry = ()=>
+      return if done
+      if attempts>1
+        done = true
+        @saveProjectChanges callback,attempts-1
+      else
+        finish false
+
+    return finish(false) if not @project?
+
+    setTimeout retry,3000
+    try
+      @project.savePendingChanges ()=>finish true
+    catch err
+      console.error err
+
+  projectReplaced:(id)->
+    return if not @project? or @project.id != id
+    @project.discardPendingChanges()
+    @getProjectList (list)=>
+      @projects = list
+      @appui.updateProjects()
+      return if not @project? or @project.id != id
+      for p in list
+        if p.id == id
+          @project.discardPendingChanges()
+          @runwindow.projectClosed()
+          @debug.projectClosed()
+          @tab_manager.projectClosed()
+          @lib_manager.projectClosed()
+          @tab_manager.resetPlugins()
+          @lib_manager.resetLibs()
+          @openProject p
+          break
+      return
+
   deleteProject:(project)->
     if project.owner.nick == @nick
-      @client.sendRequest {
-        name: "delete_project"
-        project: project.id
-      },(msg)=>
-        @updateProjectList()
+      return if @deleting_project
+      @deleting_project = true
+
+      remove = ()=>
+        @client.sendRequest {
+          name: "delete_project"
+          project: project.id
+        },(msg)=>
+          @updateProjectList()
+
+      @appui.showNotification @translator.get "Exporting your project..."
+      @downloadProjectBackup project,(filename)=>
+        @deleting_project = false
+        if filename?
+          remove()
+          @appui.showNotification @translator.get("Project deleted. A copy was saved to your computer: %FILE%").replace("%FILE%",filename)
+        else
+          ConfirmDialog.confirm @translator.get("The export of your project failed. Delete it anyway, without a copy?"),
+            @translator.get("Delete"),
+            @translator.get("Cancel"),
+            remove
     else
       @client.sendRequest
         name:"remove_project_user"
@@ -345,6 +436,11 @@ class App
           @options.projectOpened()
           @tab_manager.projectOpened()
           @lib_manager.projectOpened()
+      when "project_replaced"
+        if @project? and msg.project == @project.id
+          @projectReplaced msg.project
+          @appui.showNotification @translator.get "The contents of this project were replaced by its owner"
+
       when "user_stats"
         if @user?
           @user.info.stats = msg.stats
