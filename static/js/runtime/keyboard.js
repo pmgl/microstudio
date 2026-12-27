@@ -10,6 +10,18 @@ this.Keyboard = (function() {
         return _this.keyup(event);
       };
     })(this));
+    window.addEventListener("blur", (function(_this) {
+      return function() {
+        return _this.reset();
+      };
+    })(this));
+    document.addEventListener("visibilitychange", (function(_this) {
+      return function() {
+        if (document.hidden) {
+          return _this.reset();
+        }
+      };
+    })(this));
     this.keyboard = {
       press: {},
       release: {}
