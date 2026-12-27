@@ -7,8 +7,11 @@ class @Keyboard
       release: {}
 
     @previous = {}
+    @keyByCode = Object.create(null)
 
-  convertCode:(code)->
+  convertCode:(code,key)->
+    return key.toUpperCase() if not code or code == "Unidentified"
+
     res = ""
     low = false
     for i in [0..code.length-1]
@@ -25,21 +28,25 @@ class @Keyboard
     if not event.altKey and not event.ctrlKey and not event.metaKey and not /Escape|(F\d+)/.test event.key
       event.preventDefault()
 
-    code = event.code
-    key = event.key
+    code = @convertCode(event.code,event.key)
+    # Modifiers can change event.key on repeats and keyup.
+    key = @keyByCode[code] ?= event.key.toUpperCase()
 
-    @keyboard[@convertCode(code)] = 1
-    @keyboard[key.toUpperCase()] = 1
+    @keyboard[code] = 1
+    @keyboard[key] = 1
 
     @updateDirectional()
 
   keyup:(event)->
-    #console.info event
-    code = event.code
-    key = event.key
+    code = @convertCode(event.code,event.key)
+    key = @keyByCode[code] ? event.key.toUpperCase()
+    delete @keyByCode[code]
 
-    @keyboard[@convertCode(code)] = 0
-    @keyboard[key.toUpperCase()] = 0
+    @keyboard[code] = 0
+    @keyboard[key] = 0
+    # Two physical keys can share a name, e.g. both Shift keys.
+    for other, held of @keyByCode
+      @keyboard[held] = 1 if held == key or held == code
 
     @updateDirectional()
 
@@ -75,6 +82,7 @@ class @Keyboard
     return
 
   reset:()->
+    @keyByCode = Object.create(null)
     for key of @keyboard
       continue if key in ["press","release"]
       @keyboard[key] = 0
