@@ -2,6 +2,9 @@ class @Keyboard
   constructor:()->
     document.addEventListener "keydown",(event)=>@keydown(event)
     document.addEventListener "keyup",(event)=>@keyup(event)
+    window.addEventListener "blur",()=>@reset()
+    document.addEventListener "visibilitychange",()=>
+      @reset() if document.hidden
     @keyboard =
       press: {}
       release: {}
