@@ -15,10 +15,14 @@ this.Keyboard = (function() {
       release: {}
     };
     this.previous = {};
+    this.keyByCode = Object.create(null);
   }
 
-  Keyboard.prototype.convertCode = function(code) {
+  Keyboard.prototype.convertCode = function(code, key) {
     var c, i, j, low, ref, res;
+    if (!code || code === "Unidentified") {
+      return key.toUpperCase();
+    }
     res = "";
     low = false;
     for (i = j = 0, ref = code.length - 1; 0 <= ref ? j <= ref : j >= ref; i = 0 <= ref ? ++j : --j) {
@@ -35,23 +39,31 @@ this.Keyboard = (function() {
   };
 
   Keyboard.prototype.keydown = function(event) {
-    var code, key;
+    var base, code, key;
     if (!event.altKey && !event.ctrlKey && !event.metaKey && !/Escape|(F\d+)/.test(event.key)) {
       event.preventDefault();
     }
-    code = event.code;
-    key = event.key;
-    this.keyboard[this.convertCode(code)] = 1;
-    this.keyboard[key.toUpperCase()] = 1;
+    code = this.convertCode(event.code, event.key);
+    key = (base = this.keyByCode)[code] != null ? base[code] : base[code] = event.key.toUpperCase();
+    this.keyboard[code] = 1;
+    this.keyboard[key] = 1;
     return this.updateDirectional();
   };
 
   Keyboard.prototype.keyup = function(event) {
-    var code, key;
-    code = event.code;
-    key = event.key;
-    this.keyboard[this.convertCode(code)] = 0;
-    this.keyboard[key.toUpperCase()] = 0;
+    var code, held, key, other, ref, ref1;
+    code = this.convertCode(event.code, event.key);
+    key = (ref = this.keyByCode[code]) != null ? ref : event.key.toUpperCase();
+    delete this.keyByCode[code];
+    this.keyboard[code] = 0;
+    this.keyboard[key] = 0;
+    ref1 = this.keyByCode;
+    for (other in ref1) {
+      held = ref1[other];
+      if (held === key || held === code) {
+        this.keyboard[held] = 1;
+      }
+    }
     return this.updateDirectional();
   };
 
@@ -96,6 +108,7 @@ this.Keyboard = (function() {
 
   Keyboard.prototype.reset = function() {
     var key;
+    this.keyByCode = Object.create(null);
     for (key in this.keyboard) {
       if (key === "press" || key === "release") {
         continue;
